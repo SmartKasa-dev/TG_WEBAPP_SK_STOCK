@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Залишки Смарт Каси</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #fff;
+      --text: #1a1d26;
+      --muted: #5c6478;
+      --border: #e4e8f0;
+      --navy: #0f0a95;
+      --cyan: #57b7da;
+      --zero: #c45c26;
+      --ok: #1a7a4c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px 14px 28px;
+    }
+    h1 {
+      margin: 0 0 4px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--navy);
+    }
+    .sub {
+      margin: 0 0 14px;
+      font-size: .85rem;
+      color: var(--muted);
+    }
+    #search {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-size: 1rem;
+      margin-bottom: 14px;
+      background: var(--card);
+      outline: none;
+    }
+    #search:focus { border-color: var(--cyan); }
+    #status {
+      text-align: center;
+      color: var(--muted);
+      padding: 28px 8px;
+      font-size: .95rem;
+    }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 14px 14px 12px;
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(15, 10, 149, .04);
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .title {
+      font-weight: 600;
+      font-size: .95rem;
+      line-height: 1.35;
+      flex: 1;
+    }
+    .qty {
+      font-weight: 700;
+      font-size: 1.05rem;
+      white-space: nowrap;
+      color: var(--ok);
+    }
+    .qty.zero { color: var(--zero); }
+    .meta {
+      margin-top: 8px;
+      font-size: .8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <h1>Залишки Смарт Каси</h1>
+  <p class="sub" id="summary">Завантаження…</p>
+  <input id="search" type="search" placeholder="Пошук за назвою або штрихкодом" hidden>
+  <div id="status">Зачекайте…</div>
+  <div class="list" id="list" hidden></div>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var apiBase = (params.get('api') || '').replace(/\/+$/, '');
+
+      // GitHub Pages (https) + API на http → редірект на бек (mixed content інакше блокує fetch)
+      if (apiBase && location.protocol === 'https:' && apiBase.indexOf('http://') === 0) {
+        location.replace(apiBase + '/stock');
+        return;
+      }
+
+      var tg = window.Telegram && window.Telegram.WebApp;
+      if (tg) {
+        tg.ready();
+        tg.expand();
+        try { tg.setHeaderColor('#f5f7fb'); } catch (e) {}
+      }
+
+      var statusEl = document.getElementById('status');
+      var listEl = document.getElementById('list');
+      var searchEl = document.getElementById('search');
+      var summaryEl = document.getElementById('summary');
+      var items = [];
+      var endpoint = (apiBase || '') + '/api/stock';
+
+      function fmt(n) {
+        if (!Number.isFinite(n)) return '—';
+        return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '');
+      }
+
+      function escapeHtml(s) {
+        return String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function render(list) {
+        if (!list.length) {
+          listEl.hidden = true;
+          statusEl.hidden = false;
+          statusEl.textContent = items.length ? 'Нічого не знайдено' : 'Немає товарів на обліку';
+          return;
+        }
+        statusEl.hidden = true;
+        listEl.hidden = false;
+        listEl.innerHTML = list.map(function (item) {
+          var zero = item.count <= 0;
+          var barcode = item.barcode ? ('Штрихкод: ' + item.barcode) : 'Без штрихкоду';
+          return (
+            '<article class="card">' +
+              '<div class="card-top">' +
+                '<div class="title">' + escapeHtml(item.title) + '</div>' +
+                '<div class="qty' + (zero ? ' zero' : '') + '">' + fmt(item.count) + ' ' + escapeHtml(item.unit) + '</div>' +
+              '</div>' +
+              '<div class="meta">' + escapeHtml(barcode) + '</div>' +
+            '</article>'
+          );
+        }).join('');
+      }
+
+      function applyFilter() {
+        var q = (searchEl.value || '').trim().toLowerCase();
+        if (!q) return render(items);
+        render(items.filter(function (item) {
+          return (item.title || '').toLowerCase().indexOf(q) !== -1
+            || (item.barcode || '').toLowerCase().indexOf(q) !== -1;
+        }));
+      }
+
+      searchEl.addEventListener('input', applyFilter);
+
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ initData: tg ? tg.initData : '' })
+      })
+        .then(function (res) {
+          return res.json().then(function (body) {
+            return { body: body };
+          });
+        })
+        .then(function (result) {
+          var body = result.body || {};
+          if (!body.ok) {
+            summaryEl.textContent = '';
+            statusEl.textContent = body.message || 'Не вдалося завантажити залишки';
+            return;
+          }
+          items = body.items || [];
+          var zeroCount = items.filter(function (i) { return i.count <= 0; }).length;
+          summaryEl.textContent = 'Позицій на обліку: ' + items.length
+            + (zeroCount ? (' · нульових: ' + zeroCount) : '');
+          searchEl.hidden = !items.length;
+          render(items);
+        })
+        .catch(function () {
+          summaryEl.textContent = '';
+          statusEl.textContent = 'Помилка зʼєднання. Спробуйте ще раз.';
+        });
+    })();
+  </script>
+</body>
+</html>
