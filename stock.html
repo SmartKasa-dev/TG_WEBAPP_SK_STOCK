@@ -100,12 +100,6 @@
       var params = new URLSearchParams(location.search);
       var apiBase = (params.get('api') || '').replace(/\/+$/, '');
 
-      // GitHub Pages (https) + API на http → редірект на бек (mixed content інакше блокує fetch)
-      if (apiBase && location.protocol === 'https:' && apiBase.indexOf('http://') === 0) {
-        location.replace(apiBase + '/stock');
-        return;
-      }
-
       var tg = window.Telegram && window.Telegram.WebApp;
       if (tg) {
         tg.ready();
@@ -118,6 +112,18 @@
       var searchEl = document.getElementById('search');
       var summaryEl = document.getElementById('summary');
       var items = [];
+
+      if (location.protocol === 'https:' && apiBase.indexOf('http://') === 0) {
+        summaryEl.textContent = '';
+        statusEl.textContent = 'API має бути HTTPS (cloudflared/ngrok). Зараз у посиланні http:// — браузер блокує запит.';
+        return;
+      }
+      if (location.protocol === 'https:' && !apiBase) {
+        summaryEl.textContent = '';
+        statusEl.textContent = 'Немає параметра api= у URL. Додайте STOCK_API_BASE_URL=https://... у .env бота.';
+        return;
+      }
+
       var endpoint = (apiBase || '') + '/api/stock';
 
       function fmt(n) {
